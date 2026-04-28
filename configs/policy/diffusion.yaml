@@ -1,0 +1,135 @@
+# @package _global_
+
+# PushT 数据集的训练默认值，如 https://github.com/real-stanford/diffusion_policy。
+# 注：我们不跟踪 EMA 模型权重，因为我们发现这并不能改善结果。详情请参见
+# https://github.com/huggingface/lerobot/pull/134 了解更多详情。
+
+seed: 100000
+dataset_repo_id: lerobot/pusht
+
+override_dataset_stats:
+  observation.images.head:
+    mean: [[[0.485]], [[0.456]], [[0.406]]]  # (c,1,1)
+    std: [[[0.229]], [[0.224]], [[0.225]]]  # (c,1,1)
+  # observation.images.flan:
+  #   # stats from imagenet, since we use a pretrained vision model
+  #   mean: [[[0.485]], [[0.456]], [[0.406]]]  # (c,1,1)
+  #   std: [[[0.229]], [[0.224]], [[0.225]]]  # (c,1,1)
+  observation.images.right:
+    mean: [[[0.485]], [[0.456]], [[0.406]]]  # (c,1,1)
+    std: [[[0.229]], [[0.224]], [[0.225]]]  # (c,1,1)
+
+  # TODO(rcadene、alexander-soare)：我们重写了状态和动作统计信息，使其与原始代码库中的预训练模型相同。
+  # 但我们应该删除这些内容，训练我们自己的预训练模型
+  # observation.state:
+  #   min: [13.456424, 32.938293]
+  #   max: [496.14618, 510.9579]
+  # action:
+  #   min: [12.0, 25.0]
+  #   max: [511.0, 511.0]
+
+training:
+  offline_steps: 18000
+  online_steps: 0
+  eval_freq: 0
+  save_freq: 2000
+  save_checkpoint: true
+
+# 原来配置 batch_size: 64
+
+  batch_size: 32
+  num_workers: 4
+  grad_clip_norm: 10
+  lr: 1.0e-4
+  lr_scheduler: cosine
+  lr_warmup_steps: 500
+  adam_betas: [0.95, 0.999]
+  adam_eps: 1.0e-8
+  adam_weight_decay: 1.0e-6
+  online_steps_between_rollouts: 1
+
+  delta_timestamps:
+    observation.images.head: "[i / ${fps} for i in range(1 - ${policy.n_obs_steps}, 1)]"
+    # observation.images.flan: "[i / ${fps} for i in range(1 - ${policy.n_obs_steps}, 1)]"
+    observation.images.right: "[i / ${fps} for i in range(1 - ${policy.n_obs_steps}, 1)]"
+    observation.state: "[i / ${fps} for i in range(1 - ${policy.n_obs_steps}, 1)]"
+    action: "[i / ${fps} for i in range(1 - ${policy.n_obs_steps}, 1 - ${policy.n_obs_steps} + ${policy.horizon})]"
+
+  # 最初的实现并没有对最后 7 个步骤的帧进行采样，这就避免了过多的填充，从而改善了训练结果。
+  drop_n_last_frames: 7  # ${policy.horizon} - ${policy.n_action_steps} - ${policy.n_obs_steps} + 1
+
+eval:
+  n_episodes: 50
+  batch_size: 50
+
+policy:
+  name: diffusion
+
+  # Input / output structure.
+  n_obs_steps: 2
+  horizon: 16
+  n_action_steps: 8
+
+  input_shapes:
+    # TODO(rcadene, alexander-soare)：从数据集/env?
+    # observation.images.head: [3, 96, 96]
+    # observation.images.right: [3, 96, 96]
+    observation.images.head: [3, 480, 640]
+    observation.images.right: [3, 480, 640]
+    observation.state: ["${env.state_dim}"]
+  output_shapes:
+    action: ["${env.action_dim}"]
+
+  # 标准化/非标准化
+  input_normalization_modes:
+    observation.images.head: mean_std
+    # observation.images.flan: mean_std
+    observation.images.right: mean_std
+    observation.state: min_max
+  output_normalization_modes:
+    action: min_max
+
+  use_state: true
+
+  # 架构/建模。
+  # 视觉骨干。
+  vision_backbone: resnet18
+  # crop_shape: [84, 84]
+  crop_shape: [224, 224]
+  crop_is_random: true
+  pretrained_backbone_weights: null
+  use_group_norm: True
+  spatial_softmax_num_keypoints: 32
+
+  # === MambaVision 开关（与 Slot 无关，仅代表使用 MambaVision 视觉骨干）===
+  use_mamba: true
+  imagenet_pretrained: true
+
+  # === 日志 & 可视化 ===
+  train_images_log_interval: 100
+  num_samples: 3
+  wandb_project: null
+  tb_log_dir: tb_logs
+
+  # 控制每个输入 observation 的时间步长（比如 =1）。
+  n_groups: 8
+  diffusion_step_embed_dim: 128
+  use_film_scale_modulation: True
+  # Noise scheduler.
+  noise_scheduler_type: DDPM
+  num_train_timesteps: 100
+  beta_schedule: squaredcos_cap_v2
+  beta_start: 0.0001
+  beta_end: 0.02
+  prediction_type: epsilon # epsilon / sample
+  clip_sample: True
+  clip_sample_range: 1.0
+
+  # Inference
+  num_inference_steps: null  # if not provided, defaults to `num_train_timesteps`
+
+  # Loss computation
+  do_mask_loss_for_padding: true
+
+  use_amp: true
+

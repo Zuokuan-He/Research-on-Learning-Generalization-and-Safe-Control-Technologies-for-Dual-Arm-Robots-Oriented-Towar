@@ -1,0 +1,5 @@
+# Optional research and visualization extras used by some experimental modules.
+
+mamba-ssm
+rerun-sdk
+sam2

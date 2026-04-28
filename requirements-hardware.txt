@@ -1,0 +1,8 @@
+# Optional dependencies for real hardware integrations.
+# Exact installation steps may vary by OS, Python version, and vendor SDK.
+
+dynamixel-sdk
+pyserial
+pymodbus
+pyrealsense2
+ur-rtde

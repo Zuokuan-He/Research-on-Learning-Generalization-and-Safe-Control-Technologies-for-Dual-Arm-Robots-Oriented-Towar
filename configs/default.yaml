@@ -1,0 +1,113 @@
+defaults:
+  - _self_
+  - env: pusht
+  - policy: diffusion
+
+hydra:
+  run:
+    # 将 `dir` 设为保存所有运行输出的位置。如果使用相同的 `dir` 值运行另一个训练会话，其内容将被覆盖，除非将 `resume` 设为 true。
+    dir: outputs/train/${now:%Y-%m-%d}/${now:%H-%M-%S}_${env.name}_${policy.name}_${hydra.job.name}
+  job:
+    name: default
+
+# 将 `resume` 设为 true 以恢复之前的运行。为使其生效，你需要确保 `hydra.run.dir` 是现有运行的目录，其中至少有一个检查点。
+# 请注意，当恢复运行时，默认行为是使用检查点的配置，与恢复时训练命令提供的配置无关。
+resume: false
+device: cuda  # cpu
+# `use_amp`决定是否使用自动混合精度（AMP）进行训练和评估。使用 AMP 时，将使用自动梯度缩放。
+use_amp: false
+# `seed` 用于训练（例如：模型初始化、数据集洗牌）和评估环境。
+seed: ???
+# 您可以在此提供一个数据集列表。train.py`会创建所有数据集并将它们连接起来。注意：只保留数据集之间的共同数据。每个数据集都会获得额外的转换，将 “数据集索引 ”插入返回的项目中。索引映射根据数据集提供的顺序进行。
+dataset_repo_id: lerobot/pusht
+video_backend: pyav
+
+training:
+  offline_steps: ???
+
+  # 离线训练数据加载器的工作人员数量。
+  num_workers: 4
+
+  batch_size: ???
+
+  eval_freq: ???
+  log_freq: 200
+  save_checkpoint: true
+  # 每进行一次 `save_freq` 训练迭代，并在最后一个训练步骤后保存检查点。
+  save_freq: ???
+
+  # 在线培训。请注意，除数据加载器选项外，在线培训循环采用了上述大部分选项。除非另有说明。
+  # 在线培训的外观如下
+  #
+  # for i in range(online_steps)：
+  # do_online_rollout_and_update_online_buffer()
+  # for j in range(online_steps_between_rollouts)：
+  # batch = next(dataloader_with_offline_and_online_data)
+  # loss = policy(batch)
+  # loss.backward()
+  # optimizer.step()
+  #
+  online_steps: ???
+  # 当我们进入培训循环的在线推广部分时，要一次性收集多少集。
+  online_rollout_n_episodes: 1
+  # 在 gym.vector.VectorEnv 中使用的环境数量。这也是策略的批量大小。理想情况下，应将其设置为偶数除数或 online_rollout_n_episodes。
+  online_rollout_batch_size: 1
+  # 在运行滚动之间要进行多少优化步骤（向前、向后、优化器步骤）。
+  online_steps_between_rollouts: null
+  # 在线训练批次中在线样本（与离线样本）的比例。
+  online_sampling_ratio: 0.5
+  # 在线推出环境使用的第一个种子。随后推出的种子将递增 1。
+  online_env_seed: null
+  # 设置在线训练时在线缓冲区中存储的最大帧数。缓冲区采用先进先出方式。
+  online_buffer_capacity: null
+  # 开始联机培训前，联机缓冲区中至少要有的帧数。
+  # 如果联机缓冲区的种子大小 > 联机滚动_n_episodes，则滚动将运行多次，直到满足种子大小条件为止。
+  online_buffer_seed_size: 0
+  # 是否异步运行在线培训。这意味着我们可以在滚动的同时运行在线训练步骤。如果您的 GPU 带宽足以同时处理训练 + 评估 + 环境渲染，建议您这样做。
+  do_online_rollout_async: false
+
+  image_transforms:
+  # 这些变换均使用标准的 torchvision.transforms.v2
+  # 您可以在此了解这些变换如何影响图像：
+  # https://pytorch.org/vision/0.18/auto_examples/transforms/plot_transforms_illustrations.html
+  # 我们使用自定义的 RandomSubsetApply 容器对它们进行采样。
+  # 对于每种变换，都有以下参数：
+  # 权重： 这表示用于采样变换的多叉概率（无替换）。如果权重之和不为 1，它们将被归一化。
+  # 最小值_最大值： 在应用变换时，分别用于对变换参数（遵循均匀分布）进行采样的下限和上限。
+    # 将此标志设为 `true`，以便在训练过程中启用变换
+    enable: false
+    # 这是应用于每一帧的最大变换次数（从下面这些变换中取样）。
+    # 它是一个整数，区间为 [1，可用变换次数]。
+    max_num_transforms: 3
+    # 默认情况下，变换将按照 Torchvision 建议的顺序应用（如下所示）。
+    # 将此设置为 True 可按随机顺序应用变换。
+    random_order: false
+    brightness:
+      weight: 1
+      min_max: [0.8, 1.2]
+    contrast:
+      weight: 1
+      min_max: [0.8, 1.2]
+    saturation:
+      weight: 1
+      min_max: [0.5, 1.5]
+    hue:
+      weight: 1
+      min_max: [-0.05, 0.05]
+    sharpness:
+      weight: 1
+      min_max: [0.8, 1.2]
+
+eval:
+  n_episodes: 1
+  # `batch_size` 指定了在 gym.vector.VectorEnv 中使用的环境数量。
+  batch_size: 1
+  # `use_async_envs` 指定是否使用异步环境（多进程）。
+  use_async_envs: true
+
+wandb:
+  enable: True
+  # 设置为 true 可在 save_checkpoint == True 时禁止保存人工制品
+  disable_artifact: false
+  project: lerobot
+  notes: ""

@@ -1,0 +1,35 @@
+# Core dependencies for dataset tooling, training, evaluation, and visualization.
+# Install PyTorch separately if you need a CUDA-specific build.
+
+numpy
+torch
+torchvision
+opencv-python
+pillow
+tqdm
+termcolor
+omegaconf
+hydra-core
+datasets
+huggingface_hub
+safetensors
+diffusers
+accelerate
+deepdiff
+einops
+pandas
+pyarrow
+imageio[ffmpeg]
+decord
+numba
+h5py
+zarr
+numcodecs
+imagecodecs
+matplotlib
+timm
+flask
+gymnasium
+pymunk
+pynput
+wandb

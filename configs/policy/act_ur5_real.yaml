@@ -1,0 +1,124 @@
+# @package _global_
+
+
+# 使用 `act_koch_real.yaml` 在亚历山大-科赫的机器人上收集的真实世界数据集上进行训练。
+# 与 `act.yaml` 相比，它包含 2 个摄像头（即头部、侧面），而不是 1 个摄像头（即顶部）。
+# 此外，`training.eval_freq`被设为-1。该配置用于以一定的训练步骤频率对检查点进行评估。这是因为真实世界的评估是通过我们的 `control_robot.py` 脚本完成的。
+# 有关如何收集数据、训练和评估策略的更多信息，请参阅 `control_robot.py` 文件头中的文档。
+#
+# 用于训练的示例：
+# ```bash
+# python lerobot/scripts/train.py \\
+# policy=act_koch_real \
+# env=koch_real
+# python lerobot/scripts/train.py \
+#     policy=act_ur5_real \
+#     env=ur5_real \
+#     hydra.run.dir=outputs/train/act_ur5 \
+#     hydra.job.name=act_ur5 \
+#     device=cuda:0 \
+#     wandb.enable=true 
+# ```
+
+seed: 1000
+dataset_repo_id: myf/act
+
+override_dataset_stats:
+  # observation.images.head:
+  #   # stats from imagenet, since we use a pretrained vision model
+  #   mean: [[[0.485]], [[0.456]], [[0.406]]]  # (c,1,1)
+  #   std: [[[0.229]], [[0.224]], [[0.225]]]  # (c,1,1)
+  # observation.images.flan:
+  #   # stats from imagenet, since we use a pretrained vision model
+  #   mean: [[[0.485]], [[0.456]], [[0.406]]]  # (c,1,1)
+  #   std: [[[0.229]], [[0.224]], [[0.225]]]  # (c,1,1)
+  observation.images.right:
+    # stats from imagenet, since we use a pretrained vision model
+    mean: [[[0.485]], [[0.456]], [[0.406]]]  # (c,1,1)
+    std: [[[0.229]], [[0.224]], [[0.225]]]  # (c,1,1)
+
+training:
+  # offline_steps: 160000
+  offline_steps: 15000
+  online_steps: 0
+  eval_freq: -1
+  # save_freq: 10000
+  save_freq: 3000
+  log_freq: 100
+  save_checkpoint: true
+
+  batch_size: 16
+  lr: 2e-5
+  lr_backbone: 1e-5
+  weight_decay: 1e-4
+  grad_clip_norm: 10
+  online_steps_between_rollouts: 1
+
+
+  # ！！！！ 注意：这是之前一直搞不懂的区别  ！！！！！！
+  # 滑窗控制了「单个样本有多少时间步」（用于捕捉时间依赖） --- 滑窗由来：将所有观测（RGB图像 + 关节角度）拼接完整的全部帧，然后根据帧率（比如 fps = 30 代表每隔0.3333秒采集一次 ）来采样成多少个样本
+  # batch_size 控制了「一次训练看多少个这样的滑窗序列」（用于梯度平均、稳定训练）
+
+  # 决定要加载未来 多少 （chunk_size）帧的数据
+  delta_timestamps:
+    action: "[i / ${fps} for i in range(${policy.chunk_size})]"
+
+eval:
+  n_episodes: 50
+  batch_size: 50
+
+# See `configuration_act.py` for more details.
+policy:
+  name: act
+
+  # 控制每个输入 observation 的时间步长（比如 =1）。
+  n_obs_steps: 1
+  # 控制 transformer decoder 要输出多少步动作。
+  chunk_size: 100
+  n_action_steps: 100
+
+  input_shapes:
+    # TODO(rcadene, alexander-soare): add variables for height and width from the dataset/env?
+    # observation.images.head: [3, 480, 640]
+    # observation.images.flan: [3, 480, 640]
+    observation.images.right: [3, 480, 640]
+    observation.state: ["${env.state_dim}"]
+  output_shapes:
+    action: ["${env.action_dim}"]
+
+  # Normalization / Unnormalization
+  input_normalization_modes:
+    # observation.images.head: mean_std
+    # observation.images.flan: mean_std
+    observation.images.right: mean_std
+    observation.state: mean_std
+  output_normalization_modes:
+    action: mean_std
+
+  # Architecture.
+  # Vision backbone.
+  vision_backbone: resnet18
+  pretrained_backbone_weights: ResNet18_Weights.IMAGENET1K_V1
+  replace_final_stride_with_dilation: false
+  # Transformer layers.
+  pre_norm: false
+  dim_model: 512
+  n_heads: 8
+  dim_feedforward: 3200
+  feedforward_activation: relu
+  n_encoder_layers: 4
+  # Note: Although the original ACT implementation has 7 for `n_decoder_layers`, there is a bug in the code
+  # that means only the first layer is used. Here we match the original implementation by setting this to 1.
+  # See this issue https://github.com/tonyzhaozh/act/issues/25#issue-2258740521.
+  n_decoder_layers: 1
+  # VAE.
+  use_vae: true
+  latent_dim: 32
+  n_vae_encoder_layers: 4
+
+  # Inference.
+  temporal_ensemble_momentum: null
+
+  # Training and loss computation.
+  dropout: 0.1
+  kl_weight: 10.0
